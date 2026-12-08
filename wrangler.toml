@@ -1,0 +1,15 @@
+name = "ems-card-station"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[durable_objects.bindings]]
+name = "EMS_HUB"
+class_name = "EmsGameHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["EmsGameHub"]
