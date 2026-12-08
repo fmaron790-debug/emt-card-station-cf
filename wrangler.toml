@@ -1,6 +1,7 @@
 name = "emt-card-station-cf"
 main = "src/worker.js"
 compatibility_date = "2025-01-01"
+workers_dev = true
 
 [assets]
 directory = "./public"
