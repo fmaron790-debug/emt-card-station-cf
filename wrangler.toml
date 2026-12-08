@@ -1,4 +1,4 @@
-name = "ems-card-station"
+name = "emt-card-station-cf"
 main = "src/worker.js"
 compatibility_date = "2025-01-01"
 
