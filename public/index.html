@@ -77,20 +77,47 @@
       z-index: 999;
     }
 
-   /* 神経衰弱：hiddenではない時だけflexと高さを適用する */
+   /* 神経衰弱プレイ中は画面全体のスクロールを完全固定（iOSの100vhずれ・pb-28対策） */
+    html.memory-screen-locked,
+    body.memory-screen-locked {
+      height: 100dvh !important;
+      min-height: 0 !important;
+      max-height: 100dvh !important;
+      overflow: hidden !important;
+      padding-bottom: 0 !important;
+      overscroll-behavior: none;
+    }
+    body.memory-screen-locked #main-content-wrapper {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+    body.memory-screen-locked header {
+      flex-shrink: 0;
+    }
+    body.memory-screen-locked main {
+      flex: 1 1 0%;
+      min-height: 0;
+      overflow: hidden;
+      padding-top: 0.5rem;
+      padding-bottom: 4.75rem; /* 下部3連ドック分の余白 */
+    }
+    /* 神経衰弱：hiddenではない時だけflexと高さを適用する */
     #view-memory-game:not(.hidden) {
-      height: calc(100dvh - 80px);
-      max-height: calc(100dvh - 80px);
+      height: 100%;
+      max-height: 100%;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      padding-bottom: 70px;
+      padding-bottom: 0;
     }
     #memory-scroll-area {
       flex: 1 1 0%;
       min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
+      overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
     }
     .memory-excel-grid {
@@ -2237,6 +2264,10 @@ const app = {
           const el = document.getElementById(s);
           if (el) el.classList.toggle('hidden', s !== id);
         });
+        const isLockedView = (id === 'view-memory-game');
+        document.documentElement.classList.toggle('memory-screen-locked', isLockedView);
+        document.body.classList.toggle('memory-screen-locked', isLockedView);
+        if (isLockedView) window.scrollTo(0, 0);
         const returnBtn = document.getElementById('btn-return-portal');
         if (returnBtn) returnBtn.classList.toggle('hidden', id === 'view-portal');
         if (window.lucide) lucide.createIcons();
