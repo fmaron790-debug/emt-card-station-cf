@@ -90,7 +90,28 @@
       flex: 1 1 0%;
       min-height: 0;
       overflow-y: auto;
+      overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
+    }
+    .memory-excel-grid {
+      display: grid;
+      gap: 0;
+    }
+    .memory-excel-corner {
+      position: sticky;
+      top: 0;
+      left: 0;
+      z-index: 35;
+    }
+    .memory-excel-col-hdr {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .memory-excel-row-hdr {
+      position: sticky;
+      left: 0;
+      z-index: 25;
     }
     /* ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲ */
   </style>
@@ -1097,10 +1118,10 @@
           </div>
         </div>
 
-        <!-- 【下部独立スクロールエリア：カード置き場のみスクロール】 -->
-        <div id="memory-scroll-area" class="w-full flex-1 bg-gradient-to-br from-[#5c3a21] via-[#432514] to-[#2a160b] border-2 sm:border-4 border-[#1a0d06] rounded-3xl p-2.5 sm:p-5 shadow-[inset_0_0_60px_rgba(0,0,0,0.8)] relative custom-scrollbar">
+        <!-- 【下部独立スクロールエリア：カード置き場のみスクロール（Excel風行・列ヘッダー固定）】 -->
+        <div id="memory-scroll-area" class="w-full flex-1 bg-gradient-to-br from-[#5c3a21] via-[#432514] to-[#2a160b] border-2 sm:border-4 border-[#1a0d06] rounded-2xl sm:rounded-3xl p-0 shadow-[inset_0_0_60px_rgba(0,0,0,0.8)] relative custom-scrollbar">
           <div class="absolute inset-0 opacity-10 bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:16px_16px] pointer-events-none"></div>
-          <div id="memory-cards-grid" class="w-full grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 gap-2 p-1 relative z-10"></div>
+          <div id="memory-cards-grid" class="w-full memory-excel-grid relative z-10"></div>
         </div>
 
       </section>
@@ -3811,6 +3832,22 @@ const aiWaitMs = diffSec * 1000;
         document.getElementById('mobile-memory-dir-indicator')?.classList.add('hidden');
       },
 
+      lastMemoryGridCols: null,
+
+      getMemoryGridCols: () => {
+        const w = window.innerWidth || 1024;
+        const baseCols = w < 640 ? 3 : (w < 768 ? 5 : 8);
+        const total = state.memoryState.cards ? state.memoryState.cards.length : 0;
+        return total > 0 ? Math.min(baseCols, total) : baseCols;
+      },
+
+      getMemoryCoordLabel: (idx, cols) => {
+        const c = cols || app.getMemoryGridCols();
+        const row = Math.floor(idx / c) + 1;
+        const col = String.fromCharCode(65 + (idx % c));
+        return `${col}${row}`;
+      },
+
       updateMobileOpponentArrow: () => {
         const topBanner = document.getElementById('mobile-memory-dir-indicator');
         if (!topBanner) return;
@@ -3838,16 +3875,24 @@ const aiWaitMs = diffSec * 1000;
         const targetIdx = flippedIndices[flippedIndices.length - 1];
         app.lastOpponentFlippedIdx = targetIdx;
         const cardEl = document.getElementById(`memory-card-el-${targetIdx}`);
+        const scrollArea = document.getElementById('memory-scroll-area');
         if (!cardEl) {
           topBanner.classList.add('hidden');
           return;
         }
         const rect = cardEl.getBoundingClientRect();
-        const isOffScreen = rect.bottom < 60 || rect.top > window.innerHeight - 70 || rect.right < 40 || rect.left > window.innerWidth - 40;
-        if (!isOffScreen) {
+        const areaRect = scrollArea ? scrollArea.getBoundingClientRect() : { top: 60, bottom: window.innerHeight - 70 };
+        const isAbove = rect.bottom < areaRect.top + 36;
+        const isBelow = rect.top > areaRect.bottom - 20;
+        if (!isAbove && !isBelow) {
           topBanner.classList.add('hidden');
           return;
         }
+        const coord = app.getMemoryCoordLabel(targetIdx);
+        const arrowEl = document.getElementById('mobile-memory-dir-arrow');
+        const textEl = document.getElementById('mobile-memory-dir-text');
+        if (arrowEl) arrowEl.textContent = isAbove ? '⬆️' : '⬇️';
+        if (textEl) textEl.textContent = `相手が${isAbove ? '上' : '下'}の【${coord}】をめくりました`;
         topBanner.classList.remove('hidden');
       },
 
@@ -3864,7 +3909,7 @@ const aiWaitMs = diffSec * 1000;
         }
       },
 
-      renderMemoryGameTable: () => {
+      renderMemoryGameTable: (preserveTimer = false) => {
         const grid = document.getElementById('memory-cards-grid');
         const turnInfo = document.getElementById('memory-turn-info');
         const ring = document.getElementById('table-players-ring');
@@ -3878,7 +3923,7 @@ const aiWaitMs = diffSec * 1000;
         const miniDot = document.getElementById('mini-board-color-dot');
         if (miniDot && myP?.color) miniDot.style.backgroundColor = myP.color;
 
-        if (state.phase === 'memory_playing' && !state.memoryState.waitingForBoardPlacement) {
+        if (!preserveTimer && state.phase === 'memory_playing' && !state.memoryState.waitingForBoardPlacement) {
           app.startMemoryTimer();
         }
 
@@ -3897,52 +3942,129 @@ const aiWaitMs = diffSec * 1000;
           });
         }
 
-        grid.innerHTML = '';
-        state.memoryState.cards.forEach((card, idx) => {
-          if (card.isMatched) {
-            grid.innerHTML += `<div id="memory-card-el-${idx}" class="aspect-[3/4] w-full rounded-xl border border-dashed border-slate-700/20 opacity-10 pointer-events-none"></div>`;
-            return;
+        const cards = state.memoryState.cards || [];
+        const totalCards = cards.length;
+        const cols = app.getMemoryGridCols();
+        app.lastMemoryGridCols = cols;
+        const rows = Math.ceil(totalCards / cols);
+        const rowHdrWidth = window.innerWidth < 640 ? '28px' : '36px';
+
+        // めくり中のカードの行・列を集計してExcel風にヘッダーをハイライト
+        const activeRows = new Set();
+        const activeCols = new Set();
+        cards.forEach((card, idx) => {
+          if (card.isFlipped && !card.isMatched) {
+            activeRows.add(Math.floor(idx / cols));
+            activeCols.add(idx % cols);
           }
-          const isFlipped = card.isFlipped;
-          const guideClass = isMyTurn ? 'border-cyan-400 ring-2 ring-cyan-400/40' : 'border-cyan-900/60 hover:border-cyan-600';
-
-          const ecgCardBackHtml = `
-            <div class="w-full h-full flex flex-col items-center justify-between p-1">
-              <div class="w-full flex items-center justify-between text-[9px] text-cyan-400 font-mono">
-                <span class="font-bold flex items-center gap-0.5"><span>⚡</span> ECG</span>
-              </div>
-              <div class="w-full h-8 bg-slate-950/90 rounded-lg border border-cyan-500/40 flex items-center justify-center overflow-hidden shadow-inner my-auto">
-                <svg class="w-full h-full opacity-90" viewBox="0 0 100 30" preserveAspectRatio="none">
-                  <path d="M 0 15 L 18 15 L 23 5 L 28 25 L 33 15 L 55 15 L 60 3 L 65 27 L 70 15 L 100 15" fill="none" stroke="#22d3ee" stroke-width="2.5"/>
-                </svg>
-              </div>
-              <div class="text-[8px] text-slate-400 font-mono tracking-wider">EMS MONITOR</div>
-            </div>
-          `;
-
-          const showDisease = state.config.showMemoryDisease ?? true;
-          const cardFrontHtml = `
-            <div class="w-full h-full flex flex-col justify-between overflow-hidden">
-              <div class="flex items-center justify-between w-full leading-none px-0.5 mb-0.5">
-                <span class="font-mono bg-amber-400 text-slate-950 px-1 py-0.5 rounded text-[9px] sm:text-[10px] font-black leading-none shadow-sm">Gr.${card.num}</span>
-                ${showDisease ? `<span class="text-[9px] sm:text-[10px] font-extrabold text-indigo-900 truncate ml-1">${utils.escapeHtml(card.title)}</span>` : ''}
-              </div>
-              <div class="w-full flex-1 flex flex-col items-center justify-center text-center p-1 bg-white rounded-lg border border-slate-300 shadow-inner overflow-y-auto custom-scrollbar">
-                <div class="text-[10px] sm:text-[11px] font-extrabold text-slate-900 leading-snug break-words w-full">${utils.escapeHtml(card.desc)}</div>
-              </div>
-            </div>
-          `;
-
-          const boxCls = isFlipped
-            ? 'bg-amber-50 text-slate-900 border-amber-400 ring-4 ring-amber-400/60 z-20 scale-[1.03] shadow-[0_0_25px_rgba(251,191,36,0.7)]'
-            : 'bg-gradient-to-br from-slate-900 via-slate-950 to-slate-950 ' + guideClass + ' active:scale-95 z-10 text-slate-100';
-
-          grid.innerHTML += `
-            <div id="memory-card-el-${idx}" onclick="app.handleMemoryCardClick(${idx})" class="aspect-[3/4] w-full rounded-xl border-2 cursor-pointer transition-all duration-300 flex flex-col justify-between p-1 shadow-[0_10px_20px_rgba(0,0,0,0.6)] select-none relative overflow-hidden ${boxCls}">
-              ${isFlipped ? cardFrontHtml : ecgCardBackHtml}
-            </div>
-          `;
         });
+
+        grid.style.gridTemplateColumns = `${rowHdrWidth} repeat(${cols}, minmax(0, 1fr))`;
+
+        const showDisease = state.config.showMemoryDisease ?? true;
+        const chunks = [];
+
+        // 1行目：左上角セル + 列見出し（A, B, C...）※スクロールしても上部に固定
+        chunks.push(`
+          <div class="memory-excel-corner h-7 sm:h-8 bg-[#160c06]/95 backdrop-blur-sm border-r-2 border-b-2 border-amber-500/45 flex items-center justify-center text-[9px] sm:text-[10px] font-mono-num font-bold text-amber-200/75 select-none">
+            行＼列
+          </div>
+        `);
+        for (let c = 0; c < cols; c++) {
+          const colLetter = String.fromCharCode(65 + c);
+          const isColActive = activeCols.has(c);
+          const colCls = isColActive
+            ? 'bg-amber-400 text-slate-950 font-black border-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.6)]'
+            : 'bg-[#22140b]/95 text-amber-200 font-extrabold border-amber-500/35';
+          chunks.push(`
+            <div class="memory-excel-col-hdr h-7 sm:h-8 backdrop-blur-sm border-r border-b-2 ${colCls} flex items-center justify-center text-xs sm:text-sm font-mono-num tracking-wider select-none transition-colors">
+              ${colLetter}
+            </div>
+          `);
+        }
+
+        // 2行目以降：各行の左外枠に行番号（1, 2, 3...）+ カードセル
+        for (let r = 0; r < rows; r++) {
+          const isRowActive = activeRows.has(r);
+          const rowStripe = (r % 2 === 1) ? 'bg-black/20' : 'bg-white/[0.02]';
+          const rowHdrCls = isRowActive
+            ? 'bg-amber-400 text-slate-950 font-black border-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.6)]'
+            : 'bg-[#22140b]/95 text-amber-200 font-extrabold border-amber-500/35';
+
+          chunks.push(`
+            <div class="memory-excel-row-hdr border-r-2 border-b ${rowHdrCls} flex items-center justify-center text-xs sm:text-sm font-mono-num select-none transition-colors">
+              ${r + 1}
+            </div>
+          `);
+
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c;
+            const colLetter = String.fromCharCode(65 + c);
+            const coord = `${colLetter}${r + 1}`;
+            const cellHighlight = (isRowActive || activeCols.has(c)) ? 'bg-amber-400/[0.08]' : rowStripe;
+
+            if (idx >= totalCards) {
+              chunks.push(`<div class="p-1 sm:p-1.5 border-r border-b border-amber-200/15 ${rowStripe}"></div>`);
+              continue;
+            }
+
+            const card = cards[idx];
+            if (card.isMatched) {
+              chunks.push(`
+                <div class="p-1 sm:p-1.5 border-r border-b border-amber-200/15 ${cellHighlight} flex items-center justify-center">
+                  <div id="memory-card-el-${idx}" class="aspect-[3/4] w-full rounded-xl border border-dashed border-amber-200/20 bg-black/15 flex items-center justify-center pointer-events-none select-none">
+                    <span class="font-mono-num text-[10px] sm:text-xs font-bold text-amber-200/25">${coord}</span>
+                  </div>
+                </div>
+              `);
+              continue;
+            }
+
+            const isFlipped = card.isFlipped;
+            const guideClass = isMyTurn ? 'border-cyan-400 ring-2 ring-cyan-400/40' : 'border-cyan-900/60 hover:border-cyan-600';
+
+            const ecgCardBackHtml = `
+              <div class="w-full h-full flex flex-col items-center justify-between p-1">
+                <div class="w-full flex items-center justify-between text-[9px] text-cyan-400 font-mono">
+                  <span class="font-bold flex items-center gap-0.5"><span>⚡</span> ECG</span>
+                  <span class="font-mono-num text-[9px] sm:text-[10px] font-extrabold text-amber-300/90 bg-slate-900/80 px-1 rounded">${coord}</span>
+                </div>
+                <div class="w-full h-8 bg-slate-950/90 rounded-lg border border-cyan-500/40 flex items-center justify-center overflow-hidden shadow-inner my-auto">
+                  <svg class="w-full h-full opacity-90" viewBox="0 0 100 30" preserveAspectRatio="none">
+                    <path d="M 0 15 L 18 15 L 23 5 L 28 25 L 33 15 L 55 15 L 60 3 L 65 27 L 70 15 L 100 15" fill="none" stroke="#22d3ee" stroke-width="2.5"/>
+                  </svg>
+                </div>
+                <div class="text-[8px] text-slate-400 font-mono tracking-wider">EMS MONITOR</div>
+              </div>
+            `;
+
+            const cardFrontHtml = `
+              <div class="w-full h-full flex flex-col justify-between overflow-hidden">
+                <div class="flex items-center justify-between w-full leading-none px-0.5 mb-0.5">
+                  <span class="font-mono bg-amber-400 text-slate-950 px-1 py-0.5 rounded text-[9px] sm:text-[10px] font-black leading-none shadow-sm">Gr.${card.num}</span>
+                  ${showDisease ? `<span class="text-[9px] sm:text-[10px] font-extrabold text-indigo-900 truncate ml-1">${utils.escapeHtml(card.title)}</span>` : `<span class="font-mono-num text-[9px] font-bold text-slate-500 ml-1">${coord}</span>`}
+                </div>
+                <div class="w-full flex-1 flex flex-col items-center justify-center text-center p-1 bg-white rounded-lg border border-slate-300 shadow-inner overflow-y-auto custom-scrollbar">
+                  <div class="text-[10px] sm:text-[11px] font-extrabold text-slate-900 leading-snug break-words w-full">${utils.escapeHtml(card.desc)}</div>
+                </div>
+              </div>
+            `;
+
+            const boxCls = isFlipped
+              ? 'bg-amber-50 text-slate-900 border-amber-400 ring-4 ring-amber-400/60 z-20 scale-[1.03] shadow-[0_0_25px_rgba(251,191,36,0.7)]'
+              : 'bg-gradient-to-br from-slate-900 via-slate-950 to-slate-950 ' + guideClass + ' active:scale-95 z-10 text-slate-100';
+
+            chunks.push(`
+              <div class="p-1 sm:p-1.5 border-r border-b border-amber-200/15 ${cellHighlight} flex items-center justify-center">
+                <div id="memory-card-el-${idx}" onclick="app.handleMemoryCardClick(${idx})" class="aspect-[3/4] w-full rounded-xl border-2 cursor-pointer transition-all duration-300 flex flex-col justify-between p-1 shadow-[0_8px_16px_rgba(0,0,0,0.55)] select-none relative overflow-hidden ${boxCls}">
+                  ${isFlipped ? cardFrontHtml : ecgCardBackHtml}
+                </div>
+              </div>
+            `);
+          }
+        }
+
+        grid.innerHTML = chunks.join('');
 
         app.renderMiniBoardPreview();
         app.updateMobileOpponentArrow();
@@ -5692,7 +5814,18 @@ serverResearchLogs: [],
     });
 
     window.addEventListener('scroll', () => { if (state.phase === 'memory_playing') app.updateMobileOpponentArrow(); }, { passive: true });
-if ('speechSynthesis' in window) { window.speechSynthesis.onvoiceschanged = () => { window.speechSynthesis.getVoices(); }; }
+    document.getElementById('memory-scroll-area')?.addEventListener('scroll', () => { if (state.phase === 'memory_playing') app.updateMobileOpponentArrow(); }, { passive: true });
+    window.addEventListener('resize', () => {
+      if (state.phase === 'memory_playing') {
+        const nextCols = app.getMemoryGridCols();
+        if (nextCols !== app.lastMemoryGridCols) {
+          app.renderMemoryGameTable(true);
+        } else {
+          app.updateMobileOpponentArrow();
+        }
+      }
+    });
+    if ('speechSynthesis' in window) { window.speechSynthesis.onvoiceschanged = () => { window.speechSynthesis.getVoices(); }; }
     window.onload = app.init;
   </script>
 </body>
